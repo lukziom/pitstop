@@ -586,7 +586,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.3</p>`;
+    <p class="note">Pit Stop · wersja 1.4.4</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -673,7 +673,7 @@ function openFuelingForm(f) {
     </div>
     <div class="hint" style="margin:-6px 0 8px">Wpisz dwie z trzech wartości, trzecią policzę sam.</div>
     <label class="check"><input type="checkbox" id="fFull" ${f.full ? 'checked' : ''}><span>Do pełna <span id="fFullHint" class="hint" style="display:inline"></span></span></label>
-    <label class="check"><input type="checkbox" id="fMissed" ${f.missed ? 'checked' : ''}><span>Pominąłem wcześniejsze tankowanie<span class="hint" style="display:block">Wtedy ten odcinek nie wejdzie do spalania</span></span></label>
+    ${f.missed ? `<label class="check"><input type="checkbox" id="fMissed" checked><span>Pominięte wcześniejsze tankowanie<span class="hint" style="display:block">Odcinek nie wchodzi do spalania</span></span></label>` : ''}
     <div class="field"><label>Notatka</label><input id="fNote" value="${esc(f.note || '')}"></div>
     <div class="actions">
       ${isNew ? '' : '<button class="btn danger" id="fDel">Usuń</button>'}
@@ -721,7 +721,7 @@ function openFuelingForm(f) {
         liters: num($('#fLiters').value),
         price: num($('#fPrice').value),
         total: num($('#fTotal').value),
-        full: $('#fFull').checked, missed: $('#fMissed').checked,
+        full: $('#fFull').checked, missed: $('#fMissed') ? $('#fMissed').checked : false,
         station: f.station || '', note: $('#fNote').value.trim(),
       };
       if (!(rec.liters > 0) && rec.total > 0 && rec.price > 0) rec.liters = rec.total / rec.price;
