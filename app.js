@@ -3,7 +3,8 @@
 /* ================= Dane ================= */
 
 const STORE_KEY = 'pitstop.v1';
-const BACKUP_REMIND_DAYS = 30;
+const BACKUP_REMIND_DAYS = 14;
+const BACKUP_REMIND_CHANGES = 5;
 const COST_CATS = ['Serwis', 'Naprawa', 'Przegląd', 'Ubezpieczenie', 'Opony', 'Myjnia', 'Parking', 'Autostrada', 'Akcesoria', 'Inne'];
 const FUEL_TYPES = ['Benzyna', 'Diesel', 'LPG', 'Benzyna + LPG', 'Hybryda', 'Inne'];
 
@@ -20,6 +21,7 @@ function load() {
   } catch (e) { console.error(e); }
   return emptyDb();
 }
+function markChanged(n = 1) { db.changesSinceBackup = (db.changesSinceBackup || 0) + n; }
 function save() {
   localStorage.setItem(STORE_KEY, JSON.stringify(db));
 }
@@ -584,7 +586,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.3.3</p>`;
+    <p class="note">Pit Stop · wersja 1.3.4</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -599,9 +601,12 @@ function renderMore() {
 function renderBackupBanner() {
   const has = db.fuelings.length + db.costs.length > 0;
   const days = db.lastBackup ? (Date.now() - new Date(db.lastBackup)) / 864e5 : Infinity;
-  const show = has && days > BACKUP_REMIND_DAYS;
+  const changes = db.changesSinceBackup || 0;
+  const show = has && (days > BACKUP_REMIND_DAYS || changes >= BACKUP_REMIND_CHANGES);
   $('#backupBanner').classList.toggle('hidden', !show);
-  if (show) $('#backupBannerText').textContent = db.lastBackup ? `Ostatnia kopia ${Math.floor(days)} dni temu.` : 'Nie masz jeszcze kopii zapasowej.';
+  if (show) $('#backupBannerText').textContent = !db.lastBackup ? 'Nie masz jeszcze kopii zapasowej.'
+    : changes >= BACKUP_REMIND_CHANGES ? `${changes} zmian od ostatniej kopii.`
+    : `Ostatnia kopia ${Math.floor(days)} dni temu.`;
 }
 
 /* ================= Formularze ================= */
@@ -662,7 +667,7 @@ function openFuelingForm(f) {
     $('#fCancel').onclick = closeSheet;
     if (!isNew) $('#fDel').onclick = () => {
       if (!confirm('Usunąć to tankowanie?')) return;
-      db.fuelings = db.fuelings.filter(x => x.id !== f.id); save(); closeSheet(); render(); toast('Usunięto');
+      db.fuelings = db.fuelings.filter(x => x.id !== f.id); markChanged(); save(); closeSheet(); render(); toast('Usunięto');
     };
     $('#fSave').onclick = () => {
       const rec = {
@@ -688,6 +693,7 @@ function openFuelingForm(f) {
       rec.price = Math.round(rec.price * 1000) / 1000;
       const i = db.fuelings.findIndex(x => x.id === rec.id);
       if (i >= 0) db.fuelings[i] = rec; else db.fuelings.push(rec);
+      markChanged();
       save(); closeSheet(); state.tab = 'log'; render();
       const seg = segments(vehicleFuelings(rec.vid)).find(s => s.endId === rec.id);
       toast(seg ? `Zapisano · spalanie ${fmt(seg.cons)} l/100 km` : 'Zapisano');
@@ -718,7 +724,7 @@ function openCostForm(c) {
     $('#cCancel').onclick = closeSheet;
     if (!isNew) $('#cDel').onclick = () => {
       if (!confirm('Usunąć ten koszt?')) return;
-      db.costs = db.costs.filter(x => x.id !== c.id); save(); closeSheet(); render(); toast('Usunięto');
+      db.costs = db.costs.filter(x => x.id !== c.id); markChanged(); save(); closeSheet(); render(); toast('Usunięto');
     };
     $('#cSave').onclick = () => {
       const amount = num($('#cAmount').value);
@@ -732,6 +738,7 @@ function openCostForm(c) {
       };
       const i = db.costs.findIndex(x => x.id === rec.id);
       if (i >= 0) db.costs[i] = rec; else db.costs.push(rec);
+      markChanged();
       save(); closeSheet(); state.tab = 'costs'; render(); toast('Zapisano');
     };
   });
@@ -811,7 +818,7 @@ function openVehiclePicker() {
 /* ================= Kopia zapasowa ================= */
 
 async function doBackup() {
-  const data = JSON.stringify(Object.assign({}, db, { exported: new Date().toISOString(), app: 'pitstop' }), null, 1);
+  const data = JSON.stringify(Object.assign({}, db, { exported: new Date().toISOString(), app: 'pitstop', changesSinceBackup: 0 }), null, 1);
   // Chrome na Androidzie udostępnia tylko wybrane typy plików (.json odrzuca z "Permission denied"),
   // dlatego kopia ma rozszerzenie .txt; w środku jest zwykły JSON, import rozpoznaje go po treści.
   const shareFile = new File([data], `pitstop-kopia-${today()}.txt`, { type: 'text/plain' });
@@ -821,7 +828,7 @@ async function doBackup() {
     a.href = URL.createObjectURL(f); a.download = f.name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
-  const done = (msg) => { db.lastBackup = new Date().toISOString(); save(); render(); toast(msg); };
+  const done = (msg) => { db.lastBackup = new Date().toISOString(); db.changesSinceBackup = 0; save(); render(); toast(msg); };
   if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
     try {
       await navigator.share({ files: [shareFile], title: 'Kopia Pit Stopa' });
@@ -858,6 +865,7 @@ function importBackup(text) {
   db = Object.assign(emptyDb(), data);
   delete db.exported; delete db.app;
   db.lastBackup = keepBackupDate;
+  db.changesSinceBackup = 0;
   save(); state.tab = 'log'; render(); toast('Przywrócono dane');
 }
 
@@ -1005,6 +1013,7 @@ function importFuelio(text, fileName) {
   costs.forEach(c => c.vid = target);
   db.fuelings.push(...fuelings);
   db.costs.push(...costs);
+  markChanged(fuelings.length + costs.length);
   db.activeVehicle = target;
   save(); state.tab = 'stats'; render();
   toast(`Zaimportowano ${fuelings.length} tankowań i ${costs.length} kosztów`);
