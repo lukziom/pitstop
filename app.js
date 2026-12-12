@@ -579,12 +579,12 @@ function renderMore() {
 
     <div class="section-title">Kopia zapasowa</div>
     <button class="list-btn" id="doBackup"><span>Zrób kopię (np. na Dysk Google)<span class="sub">Ostatnia kopia: ${last}</span></span><span>⤴</span></button>
-    <button class="list-btn" id="doRestore"><span>Przywróć z kopii / import z Fuelio<span class="sub">Plik .json z Pit Stopa albo .csv z Fuelio</span></span><span>⤵</span></button>
+    <button class="list-btn" id="doRestore"><span>Przywróć z kopii / import z Fuelio<span class="sub">Plik kopii Pit Stopa (.txt/.json) albo .csv z Fuelio</span></span><span>⤵</span></button>
     <p class="note">Dane są zapisane tylko w tym telefonie. „Zrób kopię” otwiera okno udostępniania: wybierz Dysk Google. Aby przywrócić dane, wybierz ten plik z Dysku w oknie wyboru plików.</p>
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.3</p>`;
+    <p class="note">Pit Stop · wersja 1.3.1</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -810,22 +810,28 @@ function openVehiclePicker() {
 /* ================= Kopia zapasowa ================= */
 
 async function doBackup() {
-  const name = `pitstop-kopia-${today()}.json`;
   const data = JSON.stringify(Object.assign({}, db, { exported: new Date().toISOString(), app: 'pitstop' }), null, 1);
-  const file = new File([data], name, { type: 'application/json' });
-  try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: 'Kopia Pit Stopa' });
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(file); a.download = name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  // Chrome na Androidzie udostępnia tylko wybrane typy plików (.json odrzuca z "Permission denied"),
+  // dlatego kopia ma rozszerzenie .txt; w środku jest zwykły JSON, import rozpoznaje go po treści.
+  const shareFile = new File([data], `pitstop-kopia-${today()}.txt`, { type: 'text/plain' });
+  const download = () => {
+    const f = new File([data], `pitstop-kopia-${today()}.json`, { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  const done = (msg) => { db.lastBackup = new Date().toISOString(); save(); render(); toast(msg); };
+  if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
+    try {
+      await navigator.share({ files: [shareFile], title: 'Kopia Pit Stopa' });
+      return done('Kopia gotowa');
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      console.warn('share failed, falling back to download', e);
     }
-    db.lastBackup = new Date().toISOString(); save(); render();
-    toast('Kopia gotowa');
-  } catch (e) {
-    if (e.name !== 'AbortError') toast('Nie udało się: ' + e.message);
   }
+  try { download(); done('Kopia zapisana w Pobranych'); }
+  catch (e) { toast('Nie udało się: ' + e.message); }
 }
 
 $('#fileInput').addEventListener('change', async (e) => {
