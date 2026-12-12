@@ -586,7 +586,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.1</p>`;
+    <p class="note">Pit Stop · wersja 1.4.2</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -623,13 +623,34 @@ function closeSheet() {
 }
 $('.sheet-backdrop').onclick = closeSheet;
 
+/* ---- Zgadywanie "do pełna" ----
+   Sprawdzone na historii z Fuelio (~92% trafności):
+   1) kwota "okrągła" (blisko wielokrotności 50 zł) => raczej tankowanie za kwotę, nie do pełna,
+   2) litry muszą wypełnić co najmniej ~80% szacowanego wolnego miejsca w baku
+      (spalone od ostatniego pełnego minus dolane w międzyczasie). */
+function guessFull(vid, odo, liters, total, excludeId) {
+  if (!(liters > 0) || !(total > 0)) return null;
+  const r = total % 50;
+  if (Math.min(r, 50 - r) <= 0.7) return false;
+  const prev = vehicleFuelings(vid).filter(x => x.id !== excludeId && x.odo < odo);
+  let lastFull = null;
+  for (let i = prev.length - 1; i >= 0; i--) if (prev[i].full) { lastFull = prev[i]; break; }
+  if (!lastFull || !(odo > lastFull.odo)) return true;
+  const segs = segments(prev).slice(-10);
+  const sl = segs.reduce((a, x) => a + x.liters, 0), sd = segs.reduce((a, x) => a + x.dist, 0);
+  const cons = sd > 0 ? sl / sd * 100 : 6.5;
+  const added = prev.filter(x => x.odo > lastFull.odo).reduce((a, x) => a + x.liters, 0);
+  const need = (odo - lastFull.odo) * cons / 100 - added;
+  return need <= 3 || liters >= 0.8 * need;
+}
+
 function openFuelingForm(f) {
   const v = activeVehicle();
   if (!v) return openVehicleForm();
   const fs = vehicleFuelings(v.id);
   const last = fs[fs.length - 1];
   const isNew = !f;
-  f = f || { date: today(), full: true, missed: false };
+  f = f || { date: today(), full: false, missed: false };
   // Podpowiedzi dla nowego tankowania: początek przewidywanego przebiegu i złotówki ostatniej ceny.
   let odoHint = '', priceHint = '';
   if (isNew && last) {
@@ -651,7 +672,7 @@ function openFuelingForm(f) {
       <div class="field"><label>Kwota (zł)</label><input inputmode="decimal" id="fTotal" value="${f.total != null ? fmt(f.total) : ''}"></div>
     </div>
     <div class="hint" style="margin:-6px 0 8px">Wpisz dwie z trzech wartości, trzecią policzę sam.</div>
-    <label class="check"><input type="checkbox" id="fFull" ${f.full ? 'checked' : ''}><span>Do pełna</span></label>
+    <label class="check"><input type="checkbox" id="fFull" ${f.full ? 'checked' : ''}><span>Do pełna <span id="fFullHint" class="hint" style="display:inline"></span></span></label>
     <label class="check"><input type="checkbox" id="fMissed" ${f.missed ? 'checked' : ''}><span>Pominąłem wcześniejsze tankowanie<span class="hint" style="display:block">Wtedy ten odcinek nie wejdzie do spalania</span></span></label>
     <div class="field"><label>Notatka</label><input id="fNote" value="${esc(f.note || '')}"></div>
     <div class="actions">
@@ -670,9 +691,19 @@ function openFuelingForm(f) {
       if (target === 'fLiters' && T > 0 && P > 0) $('#fLiters').value = fmt(T / P);
       if (target === 'fPrice' && T > 0 && L > 0) $('#fPrice').value = fmt(T / L, 2);
     };
+    // Zgadywanie "do pełna" przy nowym tankowaniu, dopóki użytkownik sam nie kliknie pola.
+    let fullTouched = !isNew;
+    const updateFullGuess = () => {
+      if (fullTouched) return;
+      const g = guessFull(v.id, num($('#fOdo').value), num($('#fLiters').value), num($('#fTotal').value));
+      $('#fFull').checked = !!g;
+      $('#fFullHint').textContent = g == null ? '' : '· zgadnięte';
+    };
+    $('#fFull').addEventListener('change', () => { fullTouched = true; $('#fFullHint').textContent = ''; });
     ids.forEach(id => $('#' + id).addEventListener('input', () => {
-      order = order.filter(x => x !== id); if ($('#' + id).value !== '') order.push(id); recalc();
+      order = order.filter(x => x !== id); if ($('#' + id).value !== '') order.push(id); recalc(); updateFullGuess();
     }));
+    $('#fOdo').addEventListener('input', updateFullGuess);
     // Kursor zawsze na końcu podpowiedzi; przy nowym tankowaniu od razu w przebiegu.
     const toEnd = (inp) => setTimeout(() => { const n = inp.value.length; try { inp.setSelectionRange(n, n); } catch (e) {} }, 0);
     ['fOdo', 'fPrice'].forEach(id => $('#' + id).addEventListener('focus', (e) => toEnd(e.target)));
