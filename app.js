@@ -5,7 +5,37 @@
 const STORE_KEY = 'pitstop.v1';
 const BACKUP_REMIND_DAYS = 14;
 const BACKUP_REMIND_CHANGES = 5;
-const COST_CATS = ['Serwis', 'Naprawa', 'Przegląd', 'Ubezpieczenie', 'Opony', 'Myjnia', 'Parking', 'Autostrada', 'Akcesoria', 'Inne'];
+const COST_TAGS = ['Wymiana kół', 'Dolewka oleju', 'Przegląd', 'Wymiana oleju', 'Filtry', 'Hamulce', 'Opony', 'Wycieraczki', 'Blacharka', 'Badanie techniczne', 'Naprawa', 'Inne'];
+const fold = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
+// Rozpoznaje tagi ze starego opisu kosztu (Fuelio / wcześniejsze wersje).
+function autoTags(title, note) {
+  const t = fold(title), all = fold(title + ' ' + note), tags = [];
+  if (/wymiana (kol|na |za |zim)|kola zimowe|wywaz/.test(t)) tags.push('Wymiana kół');
+  if (/olej/.test(t) && !/przegl|filtr|serwis|wymian/.test(t)) tags.push('Dolewka oleju');
+  if (/przegl|serwis roczny|serwis olej/.test(t)) tags.push('Przegląd');
+  if (/wymian\w* oleju|olej \+ filtr|olej, filtr|serwis olej/.test(all)) tags.push('Wymiana oleju');
+  if (/filtr/.test(all)) tags.push('Filtry');
+  if (/klock|tarcz|hamulc/.test(all)) tags.push('Hamulce');
+  if (/opon|kola zimowe/.test(t)) tags.push('Opony');
+  if (/wycieraczk/.test(t)) tags.push('Wycieraczki');
+  if (/lakier|wgniot|blach/.test(t)) tags.push('Blacharka');
+  if (/badanie techniczne/.test(t)) tags.push('Badanie techniczne');
+  if (/wulkaniz|geometri|stabilizator|napraw|\bh8\b|zarow/.test(t)) tags.push('Naprawa');
+  if (!tags.length) tags.push('Inne');
+  return tags;
+}
+// Stary format {cat, title} → {tags}, opis przechodzi do notatki (chyba że to sama nazwa tagu).
+function migrateCosts(costs) {
+  for (const c of costs || []) {
+    if (Array.isArray(c.tags)) continue;
+    const title = (c.title || '').trim(), note = (c.note || '').trim();
+    c.tags = autoTags(title, note);
+    const redundant = !title || c.tags.some(g => fold(g) === fold(title));
+    c.note = redundant ? note : title + (note ? ' — ' + note : '');
+    delete c.title; delete c.cat;
+  }
+}
+const costLabel = (c) => (c.tags && c.tags.length ? c.tags.join(' · ') : (c.title || c.cat || 'Koszt'));
 const FUEL_TYPES = ['Benzyna', 'Diesel', 'LPG', 'Benzyna + LPG', 'Hybryda', 'Inne'];
 
 let db = load();
@@ -17,7 +47,7 @@ function emptyDb() {
 function load() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (raw) return Object.assign(emptyDb(), JSON.parse(raw));
+    if (raw) { const d = Object.assign(emptyDb(), JSON.parse(raw)); migrateCosts(d.costs); return d; }
   } catch (e) { console.error(e); }
   return emptyDb();
 }
@@ -552,7 +582,7 @@ function monthlyChart(fs, costs) {
 function renderCosts(v) {
   const cs = vehicleCosts(v.id);
   if (!cs.length) {
-    view.innerHTML = `<div class="empty"><div class="big">🔧</div><p>Brak kosztów.<br>Serwis, ubezpieczenie, opony… dodaj przyciskiem ＋</p></div>`;
+    view.innerHTML = `<div class="empty"><div class="big">🔧</div><p>Brak kosztów.<br>Serwis, opony, naprawy… dodaj przyciskiem ＋</p></div>`;
     return;
   }
   const rows = [];
@@ -562,10 +592,11 @@ function renderCosts(v) {
     if (ym !== lastMonth) { rows.push(`<div class="month-head">${monthLabel(ym)}</div>`); lastMonth = ym; }
     rows.push(`
       <div class="card entry" data-id="${c.id}">
-        <div class="date">${esc(c.title || c.cat)}</div>
+        <div class="date">${esc(costLabel(c))}</div>
         <div class="amount">${c.amount ? fmt(c.amount) + ' zł' : '<span class="sub">bez kosztu</span>'}</div>
-        <div class="sub">${fmtDate(c.date)} · ${esc(c.cat)}${c.odo ? ` · ${fmtKm(c.odo)} km` : ''}</div>
-        <div class="sub right">${esc(c.note || '')}</div>
+        <div class="sub">${fmtDate(c.date)}${c.odo ? ` · ${fmtKm(c.odo)} km` : ''}</div>
+        <div class="sub right"></div>
+        ${c.note ? `<div class="sub cnote">${esc(c.note)}</div>` : ''}
       </div>`);
   }
   view.innerHTML = rows.join('');
@@ -586,7 +617,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.7</p>`;
+    <p class="note">Pit Stop · wersja 1.4.8</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -752,7 +783,8 @@ function openCostForm(c) {
   if (!v) return openVehicleForm();
   const isNew = !c;
   const isNewCost = !c;
-  c = c || { date: today(), cat: 'Serwis' };
+  c = c || { date: today(), tags: [] };
+  const sel = new Set(c.tags || []);
   // Podpowiedź przebiegu: tysiące szacowanego dzisiejszego stanu licznika.
   let cOdoHint = '';
   if (isNewCost) {
@@ -770,20 +802,24 @@ function openCostForm(c) {
   }
   openSheet(`
     <h2>${isNew ? 'Nowy koszt' : 'Edytuj koszt'}</h2>
-    <div class="field"><label>Kategoria</label><select id="cCat">${[...new Set([...COST_CATS, c.cat])].map(k => `<option ${k === c.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
-    <div class="field"><label>Opis</label><input id="cTitle" value="${esc(c.title || '')}" placeholder="np. wymiana oleju"></div>
+    <div class="field"><label>Co zrobione</label><div class="chips" id="cTags">${[...new Set([...COST_TAGS, ...sel])].map(k => `<button type="button" class="chip${sel.has(k) ? ' on' : ''}" data-tag="${esc(k)}">${esc(k)}</button>`).join('')}</div></div>
     <div class="row">
       <div class="field"><label>Data</label><input type="date" id="cDate" value="${c.date}"></div>
       <div class="field"><label>Kwota (zł, opcjonalnie)</label><input inputmode="decimal" id="cAmount" value="${c.amount ? fmt(c.amount) : ''}" placeholder="0"></div>
     </div>
     <div class="field"><label>Przebieg (km, opcjonalnie)</label><input inputmode="numeric" id="cOdo" value="${c.odo ?? cOdoHint}"></div>
-    <div class="field"><label>Notatka</label><input id="cNote" value="${esc(c.note || '')}"></div>
+    <div class="field"><label>Notatka</label><input id="cNote" value="${esc(c.note || '')}" placeholder="np. co naprawione, gdzie"></div>
     <div class="actions">
       ${isNew ? '' : '<button class="btn danger" id="cDel">Usuń</button>'}
       <button class="btn secondary" id="cCancel">Anuluj</button>
       <button class="btn" id="cSave">Zapisz</button>
     </div>`, () => {
     $('#cOdo').addEventListener('focus', (e) => setTimeout(() => { const n = e.target.value.length; try { e.target.setSelectionRange(n, n); } catch (er) {} }, 0));
+    document.querySelectorAll('#cTags .chip').forEach(b => b.onclick = () => {
+      const k = b.dataset.tag;
+      if (sel.has(k)) sel.delete(k); else sel.add(k);
+      b.classList.toggle('on', sel.has(k));
+    });
     $('#cCancel').onclick = closeSheet;
     if (!isNew) $('#cDel').onclick = () => {
       if (!confirm('Usunąć ten koszt?')) return;
@@ -792,12 +828,12 @@ function openCostForm(c) {
     $('#cSave').onclick = () => {
       const amount = num($('#cAmount').value);
       if ($('#cAmount').value.trim() !== '' && !(amount >= 0)) return toast('Niepoprawna kwota');
-      if (!$('#cTitle').value.trim() && !(amount > 0)) return toast('Podaj opis albo kwotę');
+      if (!sel.size && !(amount > 0) && !$('#cNote').value.trim()) return toast('Wybierz tag albo podaj kwotę');
       // Sama podpowiedź (np. "147") = przebieg nie podany.
       const odo = cOdoHint && $('#cOdo').value.trim() === cOdoHint ? NaN : num($('#cOdo').value);
       const rec = {
-        id: c.id || uid(), vid: c.vid || v.id, cat: $('#cCat').value,
-        title: $('#cTitle').value.trim(), date: $('#cDate').value || today(),
+        id: c.id || uid(), vid: c.vid || v.id, tags: COST_TAGS.filter(k => sel.has(k)).concat([...sel].filter(k => !COST_TAGS.includes(k))),
+        date: $('#cDate').value || today(),
         amount: amount > 0 ? Math.round(amount * 100) / 100 : 0, odo: odo >= 0 ? odo : null, note: $('#cNote').value.trim(),
       };
       const i = db.costs.findIndex(x => x.id === rec.id);
@@ -928,6 +964,7 @@ function importBackup(text) {
   const keepBackupDate = new Date().toISOString();
   db = Object.assign(emptyDb(), data);
   delete db.exported; delete db.app;
+  migrateCosts(db.costs);
   db.lastBackup = keepBackupDate;
   db.changesSinceBackup = 0;
   save(); state.tab = 'log'; render(); toast('Przywrócono dane');
@@ -1061,6 +1098,7 @@ function importFuelio(text, fileName) {
     }
   }
 
+  migrateCosts(costs);
   if (!fuelings.length && !costs.length) throw new Error('nie znalazłem żadnych tankowań ani kosztów');
   const found = `${fuelings.length} tankowań, ${costs.length} kosztów`;
   const existing = db.vehicles.find(v => v.name.trim().toLowerCase() === vName.trim().toLowerCase());
