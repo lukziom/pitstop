@@ -586,7 +586,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.5</p>`;
+    <p class="note">Pit Stop · wersja 1.4.6</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -751,7 +751,23 @@ function openCostForm(c) {
   const v = activeVehicle();
   if (!v) return openVehicleForm();
   const isNew = !c;
+  const isNewCost = !c;
   c = c || { date: today(), cat: 'Serwis' };
+  // Podpowiedź przebiegu: tysiące szacowanego dzisiejszego stanu licznika.
+  let cOdoHint = '';
+  if (isNewCost) {
+    const reads = [...db.fuelings.filter(f => f.vid === v.id).map(f => ({ date: f.date, odo: f.odo })),
+                   ...db.costs.filter(x => x.vid === v.id && x.odo > 0).map(x => ({ date: x.date, odo: x.odo }))]
+      .sort((a, b) => a.date.localeCompare(b.date) || a.odo - b.odo);
+    const last = reads[reads.length - 1];
+    if (last) {
+      const from = reads.find(r => dms(r.date) >= dms(last.date) - 90 * DAY) || reads[0];
+      const span = (dms(last.date) - dms(from.date)) / DAY;
+      const perDay = span > 0 ? (last.odo - from.odo) / span : 0;
+      const est = last.odo + perDay * Math.max(0, (dms(today()) - dms(last.date)) / DAY);
+      if (est >= 1000) cOdoHint = String(Math.floor(est / 1000));
+    }
+  }
   openSheet(`
     <h2>${isNew ? 'Nowy koszt' : 'Edytuj koszt'}</h2>
     <div class="field"><label>Kategoria</label><select id="cCat">${[...new Set([...COST_CATS, c.cat])].map(k => `<option ${k === c.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
@@ -760,13 +776,14 @@ function openCostForm(c) {
       <div class="field"><label>Data</label><input type="date" id="cDate" value="${c.date}"></div>
       <div class="field"><label>Kwota (zł, opcjonalnie)</label><input inputmode="decimal" id="cAmount" value="${c.amount ? fmt(c.amount) : ''}" placeholder="0"></div>
     </div>
-    <div class="field"><label>Przebieg (km, opcjonalnie)</label><input inputmode="numeric" id="cOdo" value="${c.odo ?? ''}"></div>
+    <div class="field"><label>Przebieg (km, opcjonalnie)</label><input inputmode="numeric" id="cOdo" value="${c.odo ?? cOdoHint}"></div>
     <div class="field"><label>Notatka</label><input id="cNote" value="${esc(c.note || '')}"></div>
     <div class="actions">
       ${isNew ? '' : '<button class="btn danger" id="cDel">Usuń</button>'}
       <button class="btn secondary" id="cCancel">Anuluj</button>
       <button class="btn" id="cSave">Zapisz</button>
     </div>`, () => {
+    $('#cOdo').addEventListener('focus', (e) => setTimeout(() => { const n = e.target.value.length; try { e.target.setSelectionRange(n, n); } catch (er) {} }, 0));
     $('#cCancel').onclick = closeSheet;
     if (!isNew) $('#cDel').onclick = () => {
       if (!confirm('Usunąć ten koszt?')) return;
@@ -776,7 +793,8 @@ function openCostForm(c) {
       const amount = num($('#cAmount').value);
       if ($('#cAmount').value.trim() !== '' && !(amount >= 0)) return toast('Niepoprawna kwota');
       if (!$('#cTitle').value.trim() && !(amount > 0)) return toast('Podaj opis albo kwotę');
-      const odo = num($('#cOdo').value);
+      // Sama podpowiedź (np. "147") = przebieg nie podany.
+      const odo = cOdoHint && $('#cOdo').value.trim() === cOdoHint ? NaN : num($('#cOdo').value);
       const rec = {
         id: c.id || uid(), vid: c.vid || v.id, cat: $('#cCat').value,
         title: $('#cTitle').value.trim(), date: $('#cDate').value || today(),
