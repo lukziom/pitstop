@@ -586,7 +586,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4</p>`;
+    <p class="note">Pit Stop · wersja 1.4.1</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -629,16 +629,25 @@ function openFuelingForm(f) {
   const fs = vehicleFuelings(v.id);
   const last = fs[fs.length - 1];
   const isNew = !f;
-  f = f || { date: today(), full: true, missed: false, price: last ? last.price : '' };
+  f = f || { date: today(), full: true, missed: false };
+  // Podpowiedzi dla nowego tankowania: początek przewidywanego przebiegu i złotówki ostatniej ceny.
+  let odoHint = '', priceHint = '';
+  if (isNew && last) {
+    const dists = fs.slice(-7).map((x, i, a) => i ? x.odo - a[i - 1].odo : null).filter(d => d > 0).sort((a, b) => a - b);
+    const typical = dists.length ? dists[Math.floor(dists.length / 2)] : 0;
+    const predicted = last.odo + typical;
+    if (predicted >= 1000) odoHint = String(Math.floor(predicted / 1000));
+    if (last.price > 0) priceHint = Math.floor(last.price) + ',';
+  }
   openSheet(`
     <h2>${isNew ? 'Nowe tankowanie' : 'Edytuj tankowanie'}</h2>
     <div class="row">
       <div class="field"><label>Data</label><input type="date" id="fDate" value="${f.date}"></div>
-      <div class="field"><label>Przebieg (km)</label><input inputmode="numeric" id="fOdo" value="${f.odo ?? ''}" placeholder="${last ? 'ost. ' + fmtKm(last.odo) : ''}"></div>
+      <div class="field"><label>Przebieg (km)</label><input inputmode="numeric" id="fOdo" value="${f.odo ?? odoHint}" placeholder="${last ? 'ost. ' + fmtKm(last.odo) : ''}"></div>
     </div>
     <div class="row3">
       <div class="field"><label>Litry</label><input inputmode="decimal" id="fLiters" value="${f.liters != null ? fmt(f.liters) : ''}"></div>
-      <div class="field"><label>Cena / l</label><input inputmode="decimal" id="fPrice" value="${f.price !== '' && f.price != null ? fmt(f.price, 2) : ''}"></div>
+      <div class="field"><label>Cena / l</label><input inputmode="decimal" id="fPrice" value="${f.price != null ? fmt(f.price, 2) : priceHint}"></div>
       <div class="field"><label>Kwota (zł)</label><input inputmode="decimal" id="fTotal" value="${f.total != null ? fmt(f.total) : ''}"></div>
     </div>
     <div class="hint" style="margin:-6px 0 8px">Wpisz dwie z trzech wartości, trzecią policzę sam.</div>
@@ -664,6 +673,10 @@ function openFuelingForm(f) {
     ids.forEach(id => $('#' + id).addEventListener('input', () => {
       order = order.filter(x => x !== id); if ($('#' + id).value !== '') order.push(id); recalc();
     }));
+    // Kursor zawsze na końcu podpowiedzi; przy nowym tankowaniu od razu w przebiegu.
+    const toEnd = (inp) => setTimeout(() => { const n = inp.value.length; try { inp.setSelectionRange(n, n); } catch (e) {} }, 0);
+    ['fOdo', 'fPrice'].forEach(id => $('#' + id).addEventListener('focus', (e) => toEnd(e.target)));
+    if (isNew) { const o = $('#fOdo'); o.focus(); toEnd(o); }
     $('#fCancel').onclick = closeSheet;
     if (!isNew) $('#fDel').onclick = () => {
       if (!confirm('Usunąć to tankowanie?')) return;
@@ -684,6 +697,8 @@ function openFuelingForm(f) {
       if (!(rec.total > 0) && rec.liters > 0 && rec.price > 0) rec.total = rec.liters * rec.price;
       if (!(rec.price > 0) && rec.liters > 0 && rec.total > 0) rec.price = rec.total / rec.liters;
       if (!(rec.odo >= 0)) return toast('Podaj przebieg');
+      if (isNew && last && $('#fOdo').value.trim() === odoHint) return toast('Dokończ przebieg');
+      if (/[,.]\s*$/.test($('#fPrice').value)) return toast('Dokończ cenę za litr');
       if (!(rec.liters > 0) || !(rec.total > 0)) return toast('Podaj litry i cenę albo kwotę');
       const others = vehicleFuelings(rec.vid).filter(x => x.id !== rec.id);
       const before = others.filter(x => x.date <= rec.date).pop();
