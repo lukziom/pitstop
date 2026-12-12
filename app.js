@@ -267,7 +267,8 @@ function odoReads(fs, cs) {
   const byDate = [...fs].sort((a, b) => a.date.localeCompare(b.date) || a.odo - b.odo);
   const extra = cs.filter(c => c.odo > 0).filter(c => {
     let before = null, after = null;
-    for (const f of byDate) { if (f.date <= c.date) before = f; else { after = f; break; } }
+    // Ten sam dzień nie rozstrzyga kolejności (brak godziny), więc porównujemy z dniami sąsiednimi.
+    for (const f of byDate) { if (f.date < c.date) before = f; else if (f.date > c.date) { after = f; break; } }
     return (!before || c.odo >= before.odo) && (!after || c.odo <= after.odo);
   }).map(c => ({ date: c.date, odo: c.odo }));
   return [...byDate.map(f => ({ date: f.date, odo: f.odo })), ...extra]
@@ -632,7 +633,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.9</p>`;
+    <p class="note">Pit Stop · wersja 1.4.10</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
