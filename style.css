@@ -194,3 +194,5 @@ main { padding: 12px; max-width: 720px; margin: 0 auto; }
 .lease, .lease.over { border-left-color: var(--ok); }
 .lease.over { border-left-color: var(--danger); }
 .toast { background: #f5f5f7; color: #0b0b0f; }
+
+.tag.full { background: var(--accent-soft); color: var(--accent); font-weight: 600; }

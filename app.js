@@ -172,7 +172,7 @@ function renderLog(v) {
     if (ym !== lastMonth) { rows.push(`<div class="month-head">${monthLabel(ym)}</div>`); lastMonth = ym; }
     const seg = segByEnd.get(f.id);
     const dist = prev ? f.odo - prev.odo : null;
-    const tags = (f.full ? '' : '<span class="tag warn">niepełne</span>') + (f.missed ? '<span class="tag warn">pominięte wcześniej</span>' : '');
+    const tags = (f.full ? '<span class="tag full">do pełna</span>' : '') + (f.missed ? '<span class="tag warn">pominięte wcześniej</span>' : '');
     rows.push(`
       <div class="card entry" data-id="${f.id}">
         <div class="date">${fmtDate(f.date)}${tags}</div>
@@ -586,7 +586,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.4</p>`;
+    <p class="note">Pit Stop · wersja 1.4.5</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
