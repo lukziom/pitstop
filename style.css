@@ -127,7 +127,7 @@ main { padding: 12px; max-width: 720px; margin: 0 auto; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.check { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.check { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 10px; padding: 8px 0; }
 .check input { width: 22px; height: 22px; accent-color: var(--accent); }
 .check .hint { margin: 0; }
 
