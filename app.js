@@ -275,6 +275,17 @@ function odoReads(fs, cs) {
     .sort((a, b) => a.date.localeCompare(b.date) || a.odo - b.odo);
 }
 
+// Czy przebieg pasuje do tankowań przed i po tej dacie. Zwraca treść ostrzeżenia albo null.
+// sameDay: tankowanie z tego samego dnia też liczy się jako „przed” (kolejne tankowanie tego dnia).
+function odoConflict(vid, date, odo, excludeId, sameDay) {
+  const fs = vehicleFuelings(vid).filter(x => x.id !== excludeId);
+  const before = fs.filter(x => sameDay ? x.date <= date : x.date < date).reduce((m, x) => (!m || x.odo > m.odo ? x : m), null);
+  const after = fs.filter(x => x.date > date).reduce((m, x) => (!m || x.odo < m.odo ? x : m), null);
+  if (before && odo < before.odo) return `Przebieg ${fmtKm(odo)} km jest mniejszy niż przy tankowaniu ${fmtDate(before.date)} (${fmtKm(before.odo)} km). Zapisać mimo to?`;
+  if (after && odo > after.odo) return `Przebieg ${fmtKm(odo)} km jest większy niż przy tankowaniu ${fmtDate(after.date)} (${fmtKm(after.odo)} km). Zapisać mimo to?`;
+  return null;
+}
+
 function yearSummaries(vid) {
   const fs = vehicleFuelings(vid);
   const cs = vehicleCosts(vid);
@@ -633,7 +644,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.10</p>`;
+    <p class="note">Pit Stop · wersja 1.4.11</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -778,9 +789,8 @@ function openFuelingForm(f) {
       if (isNew && last && $('#fOdo').value.trim() === odoHint) return toast('Dokończ przebieg');
       if (/[,.]\s*$/.test($('#fPrice').value)) return toast('Dokończ cenę za litr');
       if (!(rec.liters > 0) || !(rec.total > 0)) return toast('Podaj litry i cenę albo kwotę');
-      const others = vehicleFuelings(rec.vid).filter(x => x.id !== rec.id);
-      const before = others.filter(x => x.date <= rec.date).pop();
-      if (before && rec.odo < before.odo && !confirm(`Przebieg jest mniejszy niż przy tankowaniu ${fmtDate(before.date)} (${fmtKm(before.odo)} km). Zapisać mimo to?`)) return;
+      const bad = odoConflict(rec.vid, rec.date, rec.odo, rec.id, true);
+      if (bad && !confirm(bad)) return;
       rec.liters = Math.round(rec.liters * 100) / 100;
       rec.total = Math.round(rec.total * 100) / 100;
       rec.price = Math.round(rec.price * 1000) / 1000;
@@ -852,6 +862,8 @@ function openCostForm(c) {
         date: $('#cDate').value || today(),
         amount: amount > 0 ? Math.round(amount * 100) / 100 : 0, odo: odo >= 0 ? odo : null, note: $('#cNote').value.trim(),
       };
+      const bad = rec.odo != null && odoConflict(rec.vid, rec.date, rec.odo, null, false);
+      if (bad && !confirm(bad)) return;
       const i = db.costs.findIndex(x => x.id === rec.id);
       if (i >= 0) db.costs[i] = rec; else db.costs.push(rec);
       markChanged();
