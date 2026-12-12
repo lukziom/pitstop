@@ -561,7 +561,7 @@ function renderCosts(v) {
     rows.push(`
       <div class="card entry" data-id="${c.id}">
         <div class="date">${esc(c.title || c.cat)}</div>
-        <div class="amount">${fmt(c.amount)} zł</div>
+        <div class="amount">${c.amount ? fmt(c.amount) + ' zł' : '<span class="sub">bez kosztu</span>'}</div>
         <div class="sub">${fmtDate(c.date)} · ${esc(c.cat)}${c.odo ? ` · ${fmtKm(c.odo)} km` : ''}</div>
         <div class="sub right">${esc(c.note || '')}</div>
       </div>`);
@@ -584,7 +584,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.3.2</p>`;
+    <p class="note">Pit Stop · wersja 1.3.3</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -706,7 +706,7 @@ function openCostForm(c) {
     <div class="field"><label>Opis</label><input id="cTitle" value="${esc(c.title || '')}" placeholder="np. wymiana oleju"></div>
     <div class="row">
       <div class="field"><label>Data</label><input type="date" id="cDate" value="${c.date}"></div>
-      <div class="field"><label>Kwota (zł)</label><input inputmode="decimal" id="cAmount" value="${c.amount != null ? fmt(c.amount) : ''}"></div>
+      <div class="field"><label>Kwota (zł, opcjonalnie)</label><input inputmode="decimal" id="cAmount" value="${c.amount ? fmt(c.amount) : ''}" placeholder="0"></div>
     </div>
     <div class="field"><label>Przebieg (km, opcjonalnie)</label><input inputmode="numeric" id="cOdo" value="${c.odo ?? ''}"></div>
     <div class="field"><label>Notatka</label><input id="cNote" value="${esc(c.note || '')}"></div>
@@ -722,12 +722,13 @@ function openCostForm(c) {
     };
     $('#cSave').onclick = () => {
       const amount = num($('#cAmount').value);
-      if (!(amount > 0)) return toast('Podaj kwotę');
+      if ($('#cAmount').value.trim() !== '' && !(amount >= 0)) return toast('Niepoprawna kwota');
+      if (!$('#cTitle').value.trim() && !(amount > 0)) return toast('Podaj opis albo kwotę');
       const odo = num($('#cOdo').value);
       const rec = {
         id: c.id || uid(), vid: c.vid || v.id, cat: $('#cCat').value,
         title: $('#cTitle').value.trim(), date: $('#cDate').value || today(),
-        amount: Math.round(amount * 100) / 100, odo: odo >= 0 ? odo : null, note: $('#cNote').value.trim(),
+        amount: amount > 0 ? Math.round(amount * 100) / 100 : 0, odo: odo >= 0 ? odo : null, note: $('#cNote').value.trim(),
       };
       const i = db.costs.findIndex(x => x.id === rec.id);
       if (i >= 0) db.costs[i] = rec; else db.costs.push(rec);
@@ -976,7 +977,7 @@ function importFuelio(text, fileName) {
       if (cTemplate >= 0 && String(r[cTemplate]).trim() === '1') continue;
       if (cIncome >= 0 && String(r[cIncome]).trim() === '1') continue;
       const date = parseAnyDate(r[cDate]), amount = num(r[cCost]);
-      if (!date || !(amount > 0)) continue;
+      if (!date || !(amount >= 0)) continue;
       const odo = cOdo >= 0 ? num(r[cOdo]) : NaN;
       costs.push({
         id: uid(), vid, date, amount: Math.round(amount * 100) / 100,
@@ -989,13 +990,24 @@ function importFuelio(text, fileName) {
   }
 
   if (!fuelings.length && !costs.length) throw new Error('nie znalazłem żadnych tankowań ani kosztów');
-  if (!confirm(`Znaleziono: pojazd „${vName}”, ${fuelings.length} tankowań, ${costs.length} kosztów.\n\nZaimportować jako nowy pojazd?`)) return;
-  db.vehicles.push({ id: vid, name: vName, fuel: 'Benzyna', plate: '' });
+  const found = `${fuelings.length} tankowań, ${costs.length} kosztów`;
+  const existing = db.vehicles.find(v => v.name.trim().toLowerCase() === vName.trim().toLowerCase());
+  let target = vid;
+  if (existing && confirm(`Znaleziono w pliku: pojazd „${vName}”, ${found}.\n\nPojazd „${existing.name}” już jest w aplikacji. Zastąpić jego tankowania i koszty danymi z pliku?\n\n(Ręczne poprawki w tym pojeździe zostaną nadpisane.)`)) {
+    target = existing.id;
+    db.fuelings = db.fuelings.filter(f => f.vid !== target);
+    db.costs = db.costs.filter(c => c.vid !== target);
+  } else {
+    if (!confirm(`Znaleziono w pliku: pojazd „${vName}”, ${found}.\n\nZaimportować jako nowy pojazd?`)) return;
+    db.vehicles.push({ id: vid, name: vName, fuel: 'Benzyna', plate: '' });
+  }
+  fuelings.forEach(f => f.vid = target);
+  costs.forEach(c => c.vid = target);
   db.fuelings.push(...fuelings);
   db.costs.push(...costs);
-  db.activeVehicle = vid;
+  db.activeVehicle = target;
   save(); state.tab = 'stats'; render();
-  toast(`Zaimportowano ${fuelings.length} tankowań`);
+  toast(`Zaimportowano ${fuelings.length} tankowań i ${costs.length} kosztów`);
 }
 
 /* ================= Reszta ================= */
