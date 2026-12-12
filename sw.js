@@ -1,5 +1,5 @@
 // Prosty cache aplikacji, żeby działała bez internetu.
-const CACHE = 'pitstop-v2';
+const CACHE = 'pitstop-v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -12,7 +12,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    // cache: 'no-cache' = zawsze zapytaj serwer, czy plik się zmienił (GitHub Pages pozwala trzymać pliki 10 min).
+    fetch(e.request, { cache: 'no-cache' }).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return res;
