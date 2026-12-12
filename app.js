@@ -435,7 +435,7 @@ function renderLease(v) {
     const over = endKm - s.limit;
     return `<span>${label}<br><small>${fmtKm(perDay * 30.44)} km/mies.</small></span>
       <b>≈ ${fmtKm(Math.round(endKm / 100) * 100)} km</b>
-      <b style="color:${over > 0 ? 'var(--danger)' : 'var(--accent)'}">${over > 0 ? '+' + fmtKm(over) + ' km' + (s.overRate ? `<br><small>≈ ${fmt(over * s.overRate, 0)} zł</small>` : '') : 'w limicie'}</b>`;
+      <b style="color:${over > 0 ? 'var(--danger)' : 'var(--ok)'}">${over > 0 ? '+' + fmtKm(over) + ' km' + (s.overRate ? `<br><small>≈ ${fmt(over * s.overRate, 0)} zł</small>` : '') : 'w limicie'}</b>`;
   }).join('');
 
   view.innerHTML = `
@@ -463,7 +463,7 @@ function leaseCumChart(v, s) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img">
     ${[s.limit / 2, s.limit].map(t => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${L - 4}" y="${Y(t) + 4}" text-anchor="end">${fmtKm(t / 1000)} tys.</text>`).join('')}
     <line x1="${L}" y1="${Y(0)}" x2="${W - R}" y2="${Y(s.limit)}" stroke="var(--muted)" stroke-dasharray="4 3"/>
-    ${s.forecast != null ? `<line x1="${lx}" y1="${ly}" x2="${W - R}" y2="${Y(s.forecast)}" stroke="${s.forecast > s.limit ? 'var(--danger)' : 'var(--chart1)'}" stroke-dasharray="2 3" stroke-width="2"/>` : ''}
+    ${s.forecast != null ? `<line x1="${lx}" y1="${ly}" x2="${W - R}" y2="${Y(s.forecast)}" stroke="${s.forecast > s.limit ? 'var(--danger)' : 'var(--ok)'}" stroke-dasharray="2 3" stroke-width="2"/>` : ''}
     <path d="${path}" fill="none" stroke="var(--chart1)" stroke-width="2.5" stroke-linejoin="round"/>
     <circle cx="${lx}" cy="${ly}" r="3.5" fill="var(--chart1)"/>
     <text x="${L}" y="${H - 5}">${fmtDate(s.start)}</text>
@@ -483,7 +483,7 @@ function leaseMonthChart(months, perMonth) {
     ${shown.map((m, i) => {
       const x = L + i * bw + bw * 0.18, w = bw * 0.64;
       const over = m.km > perMonth;
-      return `<rect x="${x}" y="${Y(m.km)}" width="${w}" height="${H - B - Y(m.km)}" rx="2" fill="${over ? 'var(--danger)' : 'var(--chart1)'}" opacity="${m.partial ? .45 : 1}"/>
+      return `<rect x="${x}" y="${Y(m.km)}" width="${w}" height="${H - B - Y(m.km)}" rx="2" fill="${over ? 'var(--danger)' : 'var(--ok)'}" opacity="${m.partial ? .45 : 1}"/>
         <text x="${x + w / 2}" y="${H - 6}" text-anchor="middle">${MONTHS_SHORT[+m.from.slice(5, 7) - 1]}</text>`;
     }).join('')}
     <line x1="${L}" x2="${W - R}" y1="${Y(perMonth)}" y2="${Y(perMonth)}" stroke="var(--text)" stroke-dasharray="4 3"/>
@@ -586,7 +586,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.3.4</p>`;
+    <p class="note">Pit Stop · wersja 1.4</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
