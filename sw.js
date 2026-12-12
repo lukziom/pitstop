@@ -1,5 +1,5 @@
 // Prosty cache aplikacji, żeby działała bez internetu.
-const CACHE = 'pitstop-v14';
+const CACHE = 'pitstop-v15';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

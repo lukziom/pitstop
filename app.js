@@ -261,10 +261,24 @@ function odoAt(fs, iso) {
   return before.odo + (after.odo - before.odo) * (t - t1) / (t2 - t1);
 }
 
+// Odczyty licznika: tankowania + koszty z przebiegiem. Koszt, którego przebieg nie mieści się
+// między sąsiednimi tankowaniami (literówka), jest pomijany.
+function odoReads(fs, cs) {
+  const byDate = [...fs].sort((a, b) => a.date.localeCompare(b.date) || a.odo - b.odo);
+  const extra = cs.filter(c => c.odo > 0).filter(c => {
+    let before = null, after = null;
+    for (const f of byDate) { if (f.date <= c.date) before = f; else { after = f; break; } }
+    return (!before || c.odo >= before.odo) && (!after || c.odo <= after.odo);
+  }).map(c => ({ date: c.date, odo: c.odo }));
+  return [...byDate.map(f => ({ date: f.date, odo: f.odo })), ...extra]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.odo - b.odo);
+}
+
 function yearSummaries(vid) {
   const fs = vehicleFuelings(vid);
   const cs = vehicleCosts(vid);
   if (!fs.length) return [];
+  const reads = odoReads(fs, cs);
   const segs = segments(fs);
   const firstY = +fs.map(f => f.date).sort()[0].slice(0, 4);
   const lastY = new Date().getFullYear();
@@ -273,10 +287,11 @@ function yearSummaries(vid) {
     const start = `${y}-01-01`, end = `${y + 1}-01-01`;
     const inY = fs.filter(f => f.date >= start && f.date < end).sort((a, b) => a.date.localeCompare(b.date) || a.odo - b.odo);
     const costsY = cs.filter(c => c.date >= start && c.date < end);
-    let odoStart = odoAt(fs, start), odoEnd = odoAt(fs, end);
+    const rY = reads.filter(r => r.date >= start && r.date < end);
+    let odoStart = odoAt(reads, start), odoEnd = odoAt(reads, end);
     let fromDate = start, toDate = end, partial = false;
-    if (odoStart == null && inY.length) { odoStart = inY[0].odo; fromDate = inY[0].date; partial = true; }
-    if (odoEnd == null && inY.length) { odoEnd = inY[inY.length - 1].odo; toDate = inY[inY.length - 1].date; partial = true; }
+    if (odoStart == null && rY.length) { odoStart = rY[0].odo; fromDate = rY[0].date; partial = true; }
+    if (odoEnd == null && rY.length) { odoEnd = rY[rY.length - 1].odo; toDate = rY[rY.length - 1].date; partial = true; }
     const km = (odoStart != null && odoEnd != null) ? Math.max(0, odoEnd - odoStart) : null;
     const sy = segs.filter(s => s.date >= start && s.date < end);
     const sL = sy.reduce((a, s) => a + s.liters, 0), sD = sy.reduce((a, s) => a + s.dist, 0);
@@ -617,7 +632,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.8</p>`;
+    <p class="note">Pit Stop · wersja 1.4.9</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
