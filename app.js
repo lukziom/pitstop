@@ -644,7 +644,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.11</p>`;
+    <p class="note">Pit Stop · wersja 1.4.12</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -689,16 +689,18 @@ $('.sheet-backdrop').onclick = closeSheet;
 function guessFull(vid, odo, liters, total, excludeId) {
   if (!(liters > 0) || !(total > 0)) return null;
   const r = total % 50;
-  if (Math.min(r, 50 - r) <= 0.7) return false;
+  const round = Math.min(r, 50 - r) <= 0.7;
   const prev = vehicleFuelings(vid).filter(x => x.id !== excludeId && x.odo < odo);
   let lastFull = null;
   for (let i = prev.length - 1; i >= 0; i--) if (prev[i].full) { lastFull = prev[i]; break; }
-  if (!lastFull || !(odo > lastFull.odo)) return true;
+  if (!lastFull || !(odo > lastFull.odo)) return !round;
   const segs = segments(prev).slice(-10);
   const sl = segs.reduce((a, x) => a + x.liters, 0), sd = segs.reduce((a, x) => a + x.dist, 0);
   const cons = sd > 0 ? sl / sd * 100 : 6.5;
   const added = prev.filter(x => x.odo > lastFull.odo).reduce((a, x) => a + x.liters, 0);
   const need = (odo - lastFull.odo) * cons / 100 - added;
+  // Okrągła kwota zwykle znaczy „nie do pełna” — chyba że litry prawie dokładnie wypełniły bak.
+  if (round) return need > 20 && liters >= 0.9 * need;
   return need <= 3 || liters >= 0.8 * need;
 }
 
@@ -714,7 +716,9 @@ function openFuelingForm(f) {
   if (isNew && last) {
     const dists = fs.slice(-7).map((x, i, a) => i ? x.odo - a[i - 1].odo : null).filter(d => d > 0).sort((a, b) => a - b);
     const typical = dists.length ? dists[Math.floor(dists.length / 2)] : 0;
-    const predicted = last.odo + typical;
+    // Przebieg z kosztu wpisanego po ostatnim tankowaniu (np. dolewka oleju tego samego dnia) też się liczy.
+    const costOdo = Math.max(0, ...db.costs.filter(c => c.vid === v.id && c.odo > last.odo && c.date >= last.date).map(c => c.odo));
+    const predicted = Math.max(last.odo + typical, costOdo);
     if (predicted >= 1000) odoHint = String(Math.floor(predicted / 1000));
     if (last.price > 0) priceHint = Math.floor(last.price) + ',';
   }
