@@ -644,7 +644,7 @@ function renderMore() {
 
     <div class="section-title">Inne</div>
     <button class="list-btn" id="wipe"><span style="color:var(--danger)">Usuń wszystkie dane</span></button>
-    <p class="note">Pit Stop · wersja 1.4.13</p>`;
+    <p class="note">Pit Stop · wersja 1.4.14</p>`;
   view.querySelectorAll('[data-vid]').forEach(b => b.onclick = () => openVehicleForm(db.vehicles.find(v => v.id === b.dataset.vid)));
   $('#addVehicle').onclick = () => openVehicleForm();
   $('#doBackup').onclick = doBackup;
@@ -669,16 +669,24 @@ function renderBackupBanner() {
 
 /* ================= Formularze ================= */
 
+// Otwarte okno dodaje wpis do historii, żeby systemowe „Wstecz” zamykało okno, a nie aplikację.
+let sheetInHistory = false;
 function openSheet(html, onMount) {
   $('#sheetBody').innerHTML = html;
   $('#sheet').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+  if (!sheetInHistory) { history.pushState({ sheet: true }, ''); sheetInHistory = true; }
   onMount && onMount($('#sheetBody'));
 }
-function closeSheet() {
+function hideSheet() {
   $('#sheet').classList.add('hidden');
   document.body.style.overflow = '';
 }
+function closeSheet() {
+  hideSheet();
+  if (sheetInHistory) { sheetInHistory = false; history.back(); }
+}
+window.addEventListener('popstate', () => { if (sheetInHistory) { sheetInHistory = false; hideSheet(); } });
 $('.sheet-backdrop').onclick = closeSheet;
 
 /* ---- Zgadywanie "do pełna" ----
